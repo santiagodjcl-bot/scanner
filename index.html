@@ -1,0 +1,1150 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Futures Scanner · Binance Perps</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #050a0f;
+    --surface: #0b1219;
+    --surface2: #101c27;
+    --border: rgba(0,200,120,0.13);
+    --border2: rgba(0,200,120,0.28);
+    --green: #00c87a;
+    --green-dim: rgba(0,200,122,0.10);
+    --red: #ff4d6a;
+    --red-dim: rgba(255,77,106,0.10);
+    --amber: #f5a623;
+    --amber-dim: rgba(245,166,35,0.10);
+    --blue: #4ab8e8;
+    --blue-dim: rgba(74,184,232,0.10);
+    --text: #e8f0f7;
+    --text-dim: #4a6a82;
+    --text-mid: #7a9fb8;
+    --font-mono: 'JetBrains Mono', monospace;
+    --font-display: 'Syne', sans-serif;
+  }
+
+  html, body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-mono);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* GRID BG */
+  body::before {
+    content: '';
+    position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background-image:
+      linear-gradient(rgba(0,200,120,0.025) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,200,120,0.025) 1px, transparent 1px);
+    background-size: 44px 44px;
+  }
+
+  /* SCANLINE EFFECT */
+  body::after {
+    content: '';
+    position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.04) 2px,
+      rgba(0,0,0,0.04) 4px
+    );
+  }
+
+  .app { position: relative; z-index: 1; display: flex; flex-direction: column; min-height: 100vh; }
+
+  /* ─── HEADER ─── */
+  .header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 28px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(5,10,15,0.97);
+    backdrop-filter: blur(10px);
+    position: sticky; top: 0; z-index: 100;
+  }
+
+  .logo-area { display: flex; align-items: center; gap: 12px; }
+
+  .logo-pulse {
+    position: relative; width: 10px; height: 10px;
+  }
+  .logo-pulse::before, .logo-pulse::after {
+    content: ''; position: absolute; inset: 0; border-radius: 50%;
+    background: var(--green);
+  }
+  .logo-pulse::after {
+    animation: ripple 2s ease-out infinite;
+    background: transparent;
+    border: 1px solid var(--green);
+  }
+  @keyframes ripple { 0%{transform:scale(1);opacity:1} 100%{transform:scale(2.8);opacity:0} }
+
+  .logo-text {
+    font-family: var(--font-display);
+    font-size: 15px; font-weight: 800;
+    letter-spacing: 0.1em; color: var(--text);
+  }
+  .logo-text em { color: var(--green); font-style: normal; }
+  .logo-sub { font-size: 9px; color: var(--text-dim); letter-spacing: 0.14em; margin-left: 2px; }
+
+  .header-right { display: flex; align-items: center; gap: 14px; }
+
+  .clock-wrap { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
+  .clock-time { font-size: 13px; font-weight: 700; color: var(--text); letter-spacing: 0.06em; }
+  .clock-tz { font-size: 9px; color: var(--amber); letter-spacing: 0.1em; }
+
+  .pill {
+    font-size: 9px; font-weight: 700; letter-spacing: 0.12em;
+    padding: 4px 12px; border-radius: 20px;
+    border: 1px solid var(--border2);
+    color: var(--green); background: var(--green-dim);
+  }
+  .pill.standby { color: var(--text-dim); background: transparent; border-color: var(--border); }
+  .pill.waiting { color: var(--amber); background: var(--amber-dim); border-color: rgba(245,166,35,0.3); }
+
+  /* ─── METRICS BAR ─── */
+  .metrics-bar {
+    display: flex; gap: 0;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    overflow-x: auto;
+  }
+  .metric {
+    flex: 1; min-width: 120px;
+    padding: 10px 20px;
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .metric:last-child { border-right: none; }
+  .metric-label { font-size: 8px; color: var(--text-dim); letter-spacing: 0.12em; }
+  .metric-val { font-size: 16px; font-weight: 700; color: var(--text); }
+  .metric-val.green { color: var(--green); }
+  .metric-val.amber { color: var(--amber); }
+  .metric-val.red { color: var(--red); }
+
+  /* ─── FILTERS ─── */
+  .filters-bar {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 28px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(11,18,25,0.8);
+    flex-wrap: wrap;
+  }
+  .fchip {
+    font-size: 9px; letter-spacing: 0.07em;
+    padding: 3px 10px; border-radius: 3px;
+    border: 1px solid var(--border2);
+    color: var(--text-mid); background: rgba(0,200,120,0.05);
+    white-space: nowrap;
+  }
+  .fchip b { color: var(--green); font-weight: 700; }
+  .fchip.red-chip { border-color: rgba(255,77,106,0.25); color: var(--red); background: var(--red-dim); }
+
+  /* ─── TABS ─── */
+  .tabs {
+    display: flex;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+    padding: 0 28px;
+  }
+  .tab {
+    padding: 11px 18px;
+    font-size: 10px; letter-spacing: 0.1em; font-weight: 600;
+    color: var(--text-dim);
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    transition: all 0.2s;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .tab:hover { color: var(--text-mid); }
+  .tab.active { color: var(--green); border-bottom-color: var(--green); }
+  .tab-badge {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 18px; height: 16px; padding: 0 4px; border-radius: 8px;
+    background: var(--green); color: #000;
+    font-size: 9px; font-weight: 800;
+  }
+  .tab-badge.amber { background: var(--amber); }
+  .tab-badge.empty { background: var(--surface2); color: var(--text-dim); }
+
+  /* ─── PANELS ─── */
+  .panel { display: none; flex: 1; }
+  .panel.active { display: block; }
+
+  /* ─── SCANNER TABLE ─── */
+  .table-wrap { overflow-x: auto; }
+
+  .scanner-head {
+    display: grid;
+    grid-template-columns: 150px 90px 85px 100px 110px 90px 75px 1fr;
+    padding: 8px 28px;
+    font-size: 8px; letter-spacing: 0.12em; color: var(--text-dim);
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    min-width: 800px;
+  }
+
+  .scanner-row {
+    display: grid;
+    grid-template-columns: 150px 90px 85px 100px 110px 90px 75px 1fr;
+    padding: 10px 28px;
+    border-bottom: 1px solid rgba(0,200,120,0.05);
+    align-items: center;
+    transition: background 0.15s;
+    min-width: 800px;
+    animation: rowSlide 0.35s ease;
+  }
+  @keyframes rowSlide { from{opacity:0;transform:translateX(-6px)} to{opacity:1;transform:none} }
+  .scanner-row:hover { background: rgba(0,200,120,0.035); }
+  .scanner-row.flash { animation: flashRow 1.2s ease; }
+  @keyframes flashRow { 0%{background:rgba(0,200,120,0.18)} 100%{background:transparent} }
+
+  .pair-cell { display: flex; flex-direction: column; gap: 2px; }
+  .pair-name { font-size: 13px; font-weight: 700; color: var(--text); }
+  .pair-tag { font-size: 8px; color: var(--text-dim); letter-spacing: 0.08em; }
+
+  .pct-up { color: var(--green); font-weight: 700; font-size: 13px; }
+  .pct-dn { color: var(--red); font-weight: 700; font-size: 13px; }
+  .vol-x { color: var(--amber); font-weight: 700; font-size: 12px; }
+
+  .delta-cell { display: flex; flex-direction: column; gap: 2px; }
+  .delta-val { font-size: 11px; font-weight: 600; }
+  .delta-up { color: var(--green); }
+  .delta-dn { color: var(--red); }
+
+  .vol-cell { display: flex; flex-direction: column; gap: 3px; }
+  .vol-bar { height: 3px; background: var(--surface2); border-radius: 2px; width: 70px; overflow: hidden; }
+  .vol-bar-fill { height: 100%; border-radius: 2px; transition: width 0.6s ease; }
+  .vol-up { background: linear-gradient(90deg, var(--green), #00ff9d); }
+  .vol-dn { background: linear-gradient(90deg, var(--red), #ff8fa0); }
+  .vol-num { font-size: 9px; color: var(--text-dim); }
+
+  .price-cell { font-size: 11px; color: var(--text-mid); }
+
+  .dir-badge {
+    font-size: 9px; font-weight: 800; padding: 3px 10px; border-radius: 3px;
+    letter-spacing: 0.07em; display: inline-block;
+  }
+  .dir-long { background: var(--green-dim); color: var(--green); border: 1px solid var(--border2); }
+  .dir-short { background: var(--red-dim); color: var(--red); border: 1px solid rgba(255,77,106,0.28); }
+
+  .signal-cell { display: flex; align-items: center; gap: 6px; }
+  .sig-chip {
+    font-size: 9px; font-weight: 600; padding: 3px 9px; border-radius: 3px;
+    letter-spacing: 0.05em; display: flex; align-items: center; gap: 4px;
+  }
+  .sig-hot { background: rgba(255,77,106,0.12); color: #ff8fa0; border: 1px solid rgba(255,77,106,0.28); }
+  .sig-ok { background: var(--green-dim); color: #4df0a0; border: 1px solid var(--border2); }
+  .sig-send { background: rgba(74,184,232,0.12); color: var(--blue); border: 1px solid rgba(74,184,232,0.28); animation: blink 0.6s infinite; }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.5} }
+
+  .empty-state {
+    padding: 80px 28px; text-align: center;
+    color: var(--text-dim); font-size: 11px; line-height: 2.5;
+  }
+  .empty-icon { font-size: 36px; opacity: 0.2; display: block; margin-bottom: 12px; }
+
+  /* ─── FILTRADAS ─── */
+  .filtradas-wrap { padding: 20px 28px; }
+  .filtradas-header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 18px;
+  }
+  .filtradas-title {
+    font-family: var(--font-display); font-size: 11px; font-weight: 700;
+    color: var(--text-dim); letter-spacing: 0.12em;
+  }
+  .clear-btn {
+    font-size: 9px; padding: 4px 12px; border-radius: 3px;
+    background: var(--red-dim); color: var(--red);
+    border: 1px solid rgba(255,77,106,0.28);
+    cursor: pointer; font-family: var(--font-mono);
+    transition: all 0.2s; letter-spacing: 0.06em;
+  }
+  .clear-btn:hover { background: rgba(255,77,106,0.2); }
+
+  .cards-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 12px;
+  }
+
+  .fcard {
+    background: var(--surface);
+    border: 1px solid var(--border2);
+    border-radius: 8px;
+    padding: 16px;
+    position: relative;
+    overflow: hidden;
+    animation: rowSlide 0.3s ease;
+    transition: transform 0.15s, box-shadow 0.15s;
+  }
+  .fcard:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0,0,0,0.4); }
+  .fcard::before {
+    content: ''; position: absolute; left: 0; top: 0; bottom: 0;
+    width: 3px;
+  }
+  .fcard.long::before { background: var(--green); }
+  .fcard.short::before { background: var(--red); }
+
+  .fcard-top { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 12px; }
+  .fcard-pair-name {
+    font-family: var(--font-display); font-size: 18px; font-weight: 800;
+  }
+  .fcard-pair-name.up { color: var(--green); }
+  .fcard-pair-name.dn { color: var(--red); }
+  .fcard-dir { margin-top: 3px; }
+  .fcard-time-wrap { text-align: right; }
+  .fcard-time { font-size: 12px; font-weight: 700; color: var(--text); }
+  .fcard-date { font-size: 9px; color: var(--text-dim); margin-top: 1px; }
+
+  .fcard-stats {
+    display: grid; grid-template-columns: 1fr 1fr 1fr 1fr;
+    gap: 10px; margin-bottom: 12px;
+  }
+  .fstat { display: flex; flex-direction: column; gap: 2px; }
+  .fstat-label { font-size: 8px; color: var(--text-dim); letter-spacing: 0.1em; }
+  .fstat-val { font-size: 13px; font-weight: 700; }
+
+  .fcard-tg {
+    display: flex; align-items: center; justify-content: space-between;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  .fcard-note { font-size: 9px; color: var(--text-dim); }
+  .resend-btn {
+    font-size: 9px; padding: 3px 10px; border-radius: 3px;
+    background: var(--blue-dim); color: var(--blue);
+    border: 1px solid rgba(74,184,232,0.28);
+    cursor: pointer; font-family: var(--font-mono);
+    transition: all 0.2s;
+  }
+  .resend-btn:hover { background: rgba(74,184,232,0.2); }
+
+  /* ─── CONFIG ─── */
+  .config-wrap { padding: 28px; max-width: 700px; }
+  .cfg-section { margin-bottom: 32px; }
+  .cfg-title {
+    font-size: 9px; color: var(--text-dim); letter-spacing: 0.14em;
+    margin-bottom: 14px; padding-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 8px;
+  }
+  .cfg-title::before { content:''; display:inline-block; width:3px; height:10px; background:var(--green); border-radius:2px; }
+
+  .cfg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .cfg-field { display: flex; flex-direction: column; gap: 6px; }
+  .cfg-label { font-size: 9px; color: var(--text-dim); letter-spacing: 0.1em; }
+  .cfg-input {
+    background: var(--surface2);
+    border: 1px solid var(--border2);
+    color: var(--text); font-family: var(--font-mono);
+    font-size: 12px; padding: 9px 14px; border-radius: 5px;
+    outline: none; transition: border-color 0.2s;
+    width: 100%;
+  }
+  .cfg-input:focus { border-color: var(--green); }
+  .cfg-hint { font-size: 9px; color: var(--text-dim); line-height: 1.6; }
+
+  .tg-section { background: var(--surface); border: 1px solid var(--border2); border-radius: 8px; padding: 20px; }
+  .tg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px; }
+  .tg-btn {
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 22px; border-radius: 5px;
+    background: var(--blue-dim); color: var(--blue);
+    border: 1px solid rgba(74,184,232,0.28);
+    cursor: pointer; font-family: var(--font-mono);
+    font-size: 11px; font-weight: 700; letter-spacing: 0.06em;
+    transition: all 0.2s;
+  }
+  .tg-btn:hover { background: rgba(74,184,232,0.2); }
+  .tg-status { font-size: 10px; margin-top: 10px; min-height: 18px; }
+  .ok { color: var(--green); } .err { color: var(--red); }
+
+  .tg-preview-wrap { margin-top: 18px; }
+  .tg-preview-label { font-size: 9px; color: var(--text-dim); letter-spacing: 0.1em; margin-bottom: 8px; }
+  .tg-preview {
+    background: #17212b;
+    border: 1px solid rgba(74,184,232,0.15);
+    border-radius: 8px; padding: 16px;
+    font-size: 11px; line-height: 2;
+    color: #aec8db; white-space: pre-wrap;
+    font-family: var(--font-mono);
+  }
+
+  .steps {
+    background: var(--surface2); border: 1px solid var(--border);
+    border-radius: 6px; padding: 16px; margin-top: 14px;
+  }
+  .step { display: flex; gap: 12px; margin-bottom: 10px; font-size: 10px; color: var(--text-mid); line-height: 1.7; }
+  .step:last-child { margin-bottom: 0; }
+  .step-num {
+    min-width: 20px; height: 20px; border-radius: 50%;
+    background: var(--green-dim); color: var(--green);
+    border: 1px solid var(--border2);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 9px; font-weight: 700;
+  }
+  .step code { color: var(--green); font-size: 9px; background: rgba(0,200,120,0.08); padding: 1px 5px; border-radius: 3px; }
+
+  /* ─── FOOTER ─── */
+  .footer {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 28px;
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+    position: sticky; bottom: 0; z-index: 50;
+    flex-wrap: wrap; gap: 10px;
+  }
+  .footer-left { display: flex; align-items: center; gap: 16px; }
+  .footer-stat { font-size: 9px; color: var(--text-dim); letter-spacing: 0.08em; display: flex; align-items: center; gap: 5px; }
+  .footer-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--green); animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+  .footer-dot.red { background: var(--red); }
+  .footer-dot.amber { background: var(--amber); }
+
+  .start-btn {
+    padding: 10px 26px; border-radius: 5px;
+    background: var(--green-dim); color: var(--green);
+    border: 1px solid var(--border2);
+    font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+    cursor: pointer; transition: all 0.2s; letter-spacing: 0.08em;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .start-btn:hover { background: rgba(0,200,120,0.18); }
+  .start-btn.stop {
+    background: var(--red-dim); color: var(--red);
+    border-color: rgba(255,77,106,0.28);
+  }
+  .start-btn.stop:hover { background: rgba(255,77,106,0.18); }
+
+  .spinner {
+    width: 10px; height: 10px; border-radius: 50%;
+    border: 2px solid rgba(0,200,120,0.2);
+    border-top-color: var(--green);
+    animation: spin 0.7s linear infinite;
+  }
+  @keyframes spin { to{transform:rotate(360deg)} }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 4px; height: 4px; }
+  ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+
+  /* Responsive */
+  @media (max-width: 600px) {
+    .header { padding: 12px 16px; }
+    .filters-bar { padding: 8px 16px; }
+    .tabs { padding: 0 16px; }
+    .scanner-head, .scanner-row { padding-left: 16px; padding-right: 16px; }
+    .filtradas-wrap, .config-wrap { padding: 16px; }
+    .footer { padding: 10px 16px; }
+    .cfg-grid, .tg-grid { grid-template-columns: 1fr; }
+    .fcard-stats { grid-template-columns: 1fr 1fr; }
+    .logo-sub { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- HEADER -->
+  <header class="header">
+    <div class="logo-area">
+      <div class="logo-pulse"></div>
+      <div>
+        <div class="logo-text">FUTURES <em>SCANNER</em></div>
+        <div class="logo-sub">BINANCE PERPETUAL FUTURES</div>
+      </div>
+    </div>
+    <div class="header-right">
+      <div class="clock-wrap">
+        <div class="clock-time" id="clock">--:--:--</div>
+        <div class="clock-tz">UTC-4 VENEZUELA</div>
+      </div>
+      <div class="pill standby" id="status-pill">STANDBY</div>
+    </div>
+  </header>
+
+  <!-- METRICS -->
+  <div class="metrics-bar">
+    <div class="metric">
+      <span class="metric-label">PARES ACTIVOS</span>
+      <span class="metric-val green" id="m-pairs">0</span>
+    </div>
+    <div class="metric">
+      <span class="metric-label">SEÑALES VIVO</span>
+      <span class="metric-val amber" id="m-signals">0</span>
+    </div>
+    <div class="metric">
+      <span class="metric-label">FILTRADAS HOY</span>
+      <span class="metric-val" id="m-filtered">0</span>
+    </div>
+    <div class="metric">
+      <span class="metric-label">CICLOS</span>
+      <span class="metric-val" id="m-cycles">0</span>
+    </div>
+    <div class="metric">
+      <span class="metric-label">PRÓX. CIERRE</span>
+      <span class="metric-val amber" id="m-close">--s</span>
+    </div>
+    <div class="metric">
+      <span class="metric-label">TELEGRAM</span>
+      <span class="metric-val" id="m-tg" style="font-size:12px;color:var(--text-dim)">NO CONFIG</span>
+    </div>
+  </div>
+
+  <!-- FILTERS -->
+  <div class="filters-bar">
+    <span class="fchip">VOL 24H <b>&gt;$<span id="fc-vol">30M</span></b></span>
+    <span class="fchip">MOV 1M <b>&gt;<span id="fc-pct">0.90</span>%</b></span>
+    <span class="fchip">REF <b>20 VELAS 5M</b></span>
+    <span class="fchip">SPIKE VOL <b>&gt;<span id="fc-mult">2.0</span>x</b></span>
+    <span class="fchip">DESDE <b>08:00 VEN</b></span>
+    <span class="fchip">LONG + SHORT</span>
+    <span class="fchip red-chip">20 PARES EXCLUIDOS</span>
+    <span class="fchip" style="color:var(--blue);border-color:rgba(74,184,232,0.28);background:var(--blue-dim)">ALERTA <b>-15s CIERRE VELA</b></span>
+  </div>
+
+  <!-- TABS -->
+  <div class="tabs">
+    <div class="tab active" onclick="switchTab('scanner',this)">
+      SCANNER EN VIVO <span class="tab-badge empty" id="badge-live">0</span>
+    </div>
+    <div class="tab" onclick="switchTab('filtradas',this)">
+      FILTRADAS <span class="tab-badge amber" id="badge-filtered">0</span>
+    </div>
+    <div class="tab" onclick="switchTab('config',this)">
+      CONFIG / TELEGRAM
+    </div>
+  </div>
+
+  <!-- PANEL SCANNER -->
+  <div class="panel active" id="panel-scanner">
+    <div class="table-wrap">
+      <div class="scanner-head">
+        <span>PAR</span>
+        <span>% 1 MIN</span>
+        <span>VOL ×</span>
+        <span>DELTA $</span>
+        <span>VOLUMEN</span>
+        <span>PRECIO</span>
+        <span>DIR</span>
+        <span>SEÑAL</span>
+      </div>
+      <div id="scanner-rows">
+        <div class="empty-state">
+          <span class="empty-icon">◎</span>
+          Presiona <strong style="color:var(--green)">INICIAR SCAN</strong> para comenzar el monitoreo<br>
+          <span style="font-size:10px">Escaneo cada 15 segundos · Alertas 15s antes del cierre de vela</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PANEL FILTRADAS -->
+  <div class="panel" id="panel-filtradas">
+    <div class="filtradas-wrap">
+      <div class="filtradas-header">
+        <div class="filtradas-title">SEÑALES FILTRADAS — SE LIMPIAN A LAS 00:00 UTC-4</div>
+        <button class="clear-btn" onclick="clearFiltered()">LIMPIAR TODO</button>
+      </div>
+      <div class="cards-grid" id="filtered-list">
+        <div class="empty-state" style="grid-column:1/-1;padding:50px 0">
+          <span class="empty-icon">✦</span>
+          Sin señales filtradas aún
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PANEL CONFIG -->
+  <div class="panel" id="panel-config">
+    <div class="config-wrap">
+
+      <div class="cfg-section">
+        <div class="cfg-title">PARÁMETROS DEL SCANNER</div>
+        <div class="cfg-grid">
+          <div class="cfg-field">
+            <label class="cfg-label">VOLUMEN MÍNIMO 24H (USDT)</label>
+            <input class="cfg-input" id="cfg-minvol" value="30000000" oninput="updateFilterChips()">
+            <span class="cfg-hint">Ej: 30000000 = $30M</span>
+          </div>
+          <div class="cfg-field">
+            <label class="cfg-label">% MÍNIMO DE MOVIMIENTO 1M</label>
+            <input class="cfg-input" id="cfg-minpct" value="0.90" oninput="updateFilterChips()">
+            <span class="cfg-hint">Ej: 0.90 = mínimo 0.90% en 1 minuto</span>
+          </div>
+          <div class="cfg-field">
+            <label class="cfg-label">MULTIPLICADOR VOLUMEN VS PROMEDIO</label>
+            <input class="cfg-input" id="cfg-volmult" value="2.0" oninput="updateFilterChips()">
+            <span class="cfg-hint">Ej: 2.0 = volumen 2x el promedio de 20 velas</span>
+          </div>
+          <div class="cfg-field">
+            <label class="cfg-label">INTERVALO DE ESCANEO (segundos)</label>
+            <input class="cfg-input" id="cfg-interval" value="15">
+            <span class="cfg-hint">Recomendado: 15s para scalping</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="cfg-section">
+        <div class="cfg-title">TELEGRAM BOT</div>
+        <div class="tg-section">
+          <div class="tg-grid">
+            <div class="cfg-field">
+              <label class="cfg-label">BOT TOKEN</label>
+              <input class="cfg-input" id="tg-token" type="password" placeholder="1234567890:ABCDEFxxxxxxxxxxxxxxxx">
+            </div>
+            <div class="cfg-field">
+              <label class="cfg-label">CHAT ID</label>
+              <input class="cfg-input" id="tg-chatid" placeholder="-100xxxxxxxxxx o tu user ID">
+            </div>
+          </div>
+          <button class="tg-btn" onclick="saveTelegram()">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13M22 2L15 22l-4-9-9-4 20-7z"/></svg>
+            GUARDAR Y PROBAR CONEXIÓN
+          </button>
+          <div class="tg-status" id="tg-status"></div>
+
+          <div class="tg-preview-wrap">
+            <div class="tg-preview-label">PREVIEW — ASÍ LLEGA LA ALERTA EN TELEGRAM</div>
+            <div class="tg-preview">📡 FUTURES SCANNER · BINANCE
+
+📍 LINKUSDT — LONG
+──────────────────
+📈 Movimiento:    +1.43%
+⚡ Vol ×:          3.2× promedio
+💰 Delta vela:    +$148,320
+📊 Vol 24h:        $92.4M
+⏱ Cierre vela:  en ~15 seg
+
+#LONG #LINKUSDT</div>
+          </div>
+
+          <div class="steps">
+            <div class="step"><div class="step-num">1</div><div>Abre Telegram y busca <code>@BotFather</code></div></div>
+            <div class="step"><div class="step-num">2</div><div>Envía <code>/newbot</code>, ponle nombre y copia el <strong style="color:var(--green)">TOKEN</strong></div></div>
+            <div class="step"><div class="step-num">3</div><div>Inicia tu bot con <code>/start</code> (escríbele directamente)</div></div>
+            <div class="step"><div class="step-num">4</div><div>Ve a: <code>api.telegram.org/bot&lt;TOKEN&gt;/getUpdates</code> en tu navegador</div></div>
+            <div class="step"><div class="step-num">5</div><div>Copia el valor <code>"id"</code> dentro de <code>"chat"</code> → ese es tu <strong style="color:var(--green)">CHAT ID</strong></div></div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- FOOTER -->
+  <footer class="footer">
+    <div class="footer-left">
+      <div class="footer-stat"><div class="footer-dot" id="scan-dot"></div><span id="f-pairs">0 pares activos</span></div>
+      <div class="footer-stat"><div class="footer-dot amber"></div><span id="f-cycle">ciclo 0</span></div>
+      <div class="footer-stat" id="f-tg-stat" style="display:none"><div class="footer-dot" style="background:var(--blue)"></div><span>Telegram activo</span></div>
+    </div>
+    <button class="start-btn" id="start-btn" onclick="toggleScan()">
+      <span id="btn-icon">▶</span>
+      <span id="btn-text">INICIAR SCAN</span>
+    </button>
+  </footer>
+
+</div>
+
+<script>
+// ─── CONSTANTES ───────────────────────────────────────────────
+const EXCLUDED = new Set([
+  "BTCUSDT","ETHUSDT","SOLUSDT","XRPUSDT","DOGEUSDT",
+  "XAUUSDT","XAGUSDT","1000PEPEUSDT","CLUSDT","BNBUSDT",
+  "ZECUSDT","ENJUSDT","AVAXUSDT","HYPEUSDT","ADAUSDT",
+  "SUIUSDT","TAOUSDT","DOTUSDT","AAVEUSDT","TRUMPUSDT"
+]);
+
+// ─── ESTADO ───────────────────────────────────────────────────
+let scanning = false;
+let scanTimer = null;
+let clockTimer = null;
+let cycles = 0;
+let filteredSignals = [];
+let sentAlerts = new Set();
+let tgConfig = { token: '', chatId: '' };
+let activePairsCount = 0;
+let liveSignalsCount = 0;
+
+// ─── INIT ─────────────────────────────────────────────────────
+window.addEventListener('DOMContentLoaded', () => {
+  loadPersisted();
+  startClock();
+  updateFilterChips();
+});
+
+// ─── CLOCK ────────────────────────────────────────────────────
+function getVenTime() {
+  return new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Caracas' }));
+}
+
+function startClock() {
+  const tick = () => {
+    const t = getVenTime();
+    const pad = n => String(n).padStart(2,'0');
+    document.getElementById('clock').textContent =
+      `${pad(t.getHours())}:${pad(t.getMinutes())}:${pad(t.getSeconds())}`;
+
+    // countdown to next candle close
+    const secs = 60 - new Date().getSeconds();
+    document.getElementById('m-close').textContent = secs + 's';
+
+    // daily reset at 00:00 VEN
+    if (t.getHours() === 0 && t.getMinutes() === 0 && t.getSeconds() < 3) {
+      const key = `reset_${t.getFullYear()}_${t.getMonth()}_${t.getDate()}`;
+      if (!localStorage.getItem(key)) {
+        filteredSignals = [];
+        sentAlerts.clear();
+        saveFiltered();
+        renderFiltered();
+        updateBadges();
+        localStorage.setItem(key, '1');
+      }
+    }
+  };
+  tick();
+  setInterval(tick, 1000);
+}
+
+// ─── PERSISTENCE ──────────────────────────────────────────────
+function loadPersisted() {
+  try {
+    const raw = localStorage.getItem('fscanner_signals_v3');
+    if (raw) {
+      const data = JSON.parse(raw);
+      const t = getVenTime();
+      const todayKey = `${t.getFullYear()}_${t.getMonth()}_${t.getDate()}`;
+      filteredSignals = (data.signals || []).filter(s => s.dayKey === todayKey);
+      filteredSignals.forEach(s => sentAlerts.add(s.alertKey));
+    }
+  } catch(e) {}
+
+  try {
+    const tgRaw = localStorage.getItem('fscanner_tg');
+    if (tgRaw) {
+      tgConfig = JSON.parse(tgRaw);
+      if (tgConfig.token) document.getElementById('tg-token').value = tgConfig.token;
+      if (tgConfig.chatId) document.getElementById('tg-chatid').value = tgConfig.chatId;
+      document.getElementById('m-tg').textContent = 'ACTIVO';
+      document.getElementById('m-tg').style.color = 'var(--green)';
+      document.getElementById('f-tg-stat').style.display = 'flex';
+    }
+  } catch(e) {}
+
+  renderFiltered();
+  updateBadges();
+}
+
+function saveFiltered() {
+  try {
+    localStorage.setItem('fscanner_signals_v3', JSON.stringify({ signals: filteredSignals }));
+  } catch(e) {}
+}
+
+// ─── TELEGRAM ─────────────────────────────────────────────────
+function buildTgMsg(sig) {
+  const arrow = sig.isLong ? '📈' : '📉';
+  const sign = sig.isLong ? '+' : '';
+  return `📡 <b>FUTURES SCANNER · BINANCE</b>\n\n${sig.isLong ? '🟢' : '🔴'} <b>${sig.pair}</b> — ${sig.direction}\n──────────────────\n${arrow} Movimiento:    ${sign}${sig.pct}\n⚡ Vol ×:          ${sig.volMult}× promedio\n💰 Delta vela:    ${sign}$${sig.delta}\n📊 Vol 24h:        $${sig.vol24h}\n⏱ <b>Cierre vela: en ~15 seg</b>\n\n#${sig.direction} #${sig.pair}`;
+}
+
+async function sendTg(text, isTest = false) {
+  if (!tgConfig.token || !tgConfig.chatId) {
+    if (isTest) setTgStatus('err', '⚠ Falta token o chat ID');
+    return false;
+  }
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${tgConfig.token}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: tgConfig.chatId, text, parse_mode: 'HTML' })
+    });
+    const data = await res.json();
+    if (isTest) {
+      if (data.ok) setTgStatus('ok', '✓ Conectado — mensaje de prueba enviado');
+      else setTgStatus('err', `✗ ${data.description}`);
+    }
+    return data.ok;
+  } catch(e) {
+    if (isTest) setTgStatus('err', '✗ Error de red');
+    return false;
+  }
+}
+
+function setTgStatus(type, msg) {
+  const el = document.getElementById('tg-status');
+  el.className = `tg-status ${type}`;
+  el.textContent = msg;
+}
+
+function saveTelegram() {
+  tgConfig.token = document.getElementById('tg-token').value.trim();
+  tgConfig.chatId = document.getElementById('tg-chatid').value.trim();
+  localStorage.setItem('fscanner_tg', JSON.stringify(tgConfig));
+  setTgStatus('ok', 'Guardando y probando...');
+  sendTg('✅ Futures Scanner conectado.\n\nRecibirás alertas aquí ~15s antes del cierre de cada vela cuando se detecte una señal válida.', true).then(ok => {
+    if (ok) {
+      document.getElementById('m-tg').textContent = 'ACTIVO';
+      document.getElementById('m-tg').style.color = 'var(--green)';
+      document.getElementById('f-tg-stat').style.display = 'flex';
+    }
+  });
+}
+
+// ─── UTILS ────────────────────────────────────────────────────
+function fmt(n, d=2) { return parseFloat(n).toFixed(d); }
+function fmtM(n) {
+  n = Math.abs(parseFloat(n));
+  if (n >= 1e9) return (n/1e9).toFixed(2)+'B';
+  if (n >= 1e6) return (n/1e6).toFixed(1)+'M';
+  if (n >= 1e3) return (n/1e3).toFixed(1)+'K';
+  return n.toFixed(0);
+}
+function fmtPrice(p) {
+  p = parseFloat(p);
+  if (p < 0.001) return p.toFixed(6);
+  if (p < 1) return p.toFixed(4);
+  if (p < 100) return p.toFixed(3);
+  return p.toFixed(2);
+}
+function secsToClose() { return 60 - new Date().getSeconds(); }
+function isActiveHour() { return getVenTime().getHours() >= 8; }
+function getDayKey() {
+  const t = getVenTime();
+  return `${t.getFullYear()}_${t.getMonth()}_${t.getDate()}`;
+}
+function getTimeStr() {
+  const t = getVenTime();
+  const p = n => String(n).padStart(2,'0');
+  return `${p(t.getHours())}:${p(t.getMinutes())}:${p(t.getSeconds())}`;
+}
+
+// ─── FETCH ────────────────────────────────────────────────────
+async function fetchTickers() {
+  const r = await fetch('https://fapi.binance.com/fapi/v1/ticker/24hr');
+  if (!r.ok) throw new Error('ticker fetch failed');
+  return r.json();
+}
+async function fetchKlines5m(symbol) {
+  const r = await fetch(`https://fapi.binance.com/fapi/v1/klines?symbol=${symbol}&interval=5m&limit=21`);
+  return r.json();
+}
+async function fetchKlines1m(symbol) {
+  const r = await fetch(`https://fapi.binance.com/fapi/v1/klines?symbol=${symbol}&interval=1m&limit=2`);
+  return r.json();
+}
+
+// ─── SCAN LOGIC ───────────────────────────────────────────────
+async function runScan() {
+  if (!isActiveHour()) {
+    document.getElementById('status-pill').textContent = 'ESPERANDO 08:00';
+    document.getElementById('status-pill').className = 'pill waiting';
+    return;
+  }
+
+  document.getElementById('status-pill').textContent = 'ESCANEANDO';
+  document.getElementById('status-pill').className = 'pill';
+  cycles++;
+  document.getElementById('m-cycles').textContent = cycles;
+  document.getElementById('f-cycle').textContent = `ciclo ${cycles}`;
+
+  let tickers;
+  try { tickers = await fetchTickers(); }
+  catch(e) { setStatusError(); return; }
+
+  const minVol = parseFloat(document.getElementById('cfg-minvol').value || 30000000);
+  const minPct = parseFloat(document.getElementById('cfg-minpct').value || 0.9);
+  const minMult = parseFloat(document.getElementById('cfg-volmult').value || 2.0);
+
+  const valid = tickers.filter(t =>
+    t.symbol.endsWith('USDT') &&
+    !EXCLUDED.has(t.symbol) &&
+    parseFloat(t.quoteVolume) >= minVol
+  );
+
+  activePairsCount = valid.length;
+  document.getElementById('m-pairs').textContent = valid.length;
+  document.getElementById('f-pairs').textContent = `${valid.length} pares activos`;
+
+  const movers = [];
+  const secs = secsToClose();
+  const isAlertWindow = secs <= 16 && secs > 10;
+
+  // Process top candidates by 24h pct change first (quick filter)
+  const candidates = valid
+    .sort((a,b) => Math.abs(parseFloat(b.priceChangePercent)) - Math.abs(parseFloat(a.priceChangePercent)))
+    .slice(0, 60); // analyze top 60 by movement
+
+  for (const ticker of candidates) {
+    try {
+      const [k5m, k1m] = await Promise.all([fetchKlines5m(ticker.symbol), fetchKlines1m(ticker.symbol)]);
+      if (!k5m || k5m.length < 5 || !k1m || k1m.length < 1) continue;
+
+      // 5m average volume (exclude current forming candle)
+      const history = k5m.slice(0, k5m.length - 1);
+      const avgVol5m = history.reduce((s,k) => s + parseFloat(k[5]), 0) / history.length;
+
+      // current 5m candle volume
+      const curK5m = k5m[k5m.length - 1];
+      const curVol5m = parseFloat(curK5m[5]);
+      const volMultiplier = curVol5m / (avgVol5m || 1);
+
+      // 1m candle data
+      const cur1m = k1m[k1m.length - 1];
+      const open1m = parseFloat(cur1m[1]);
+      const high1m = parseFloat(cur1m[2]);
+      const low1m = parseFloat(cur1m[3]);
+      const close1m = parseFloat(cur1m[4]);
+      const vol1m = parseFloat(cur1m[5]);
+
+      const pctMove = ((close1m - open1m) / open1m) * 100;
+      const absPct = Math.abs(pctMove);
+      if (absPct < minPct || volMultiplier < minMult) continue;
+
+      const delta = Math.abs(close1m - open1m) * vol1m;
+      const isLong = pctMove > 0;
+
+      movers.push({
+        symbol: ticker.symbol,
+        pctMove, absPct, volMultiplier,
+        isLong, direction: isLong ? 'LONG' : 'SHORT',
+        price: close1m,
+        vol24h: parseFloat(ticker.quoteVolume),
+        delta, vol1m,
+        score: absPct * volMultiplier
+      });
+    } catch(e) { continue; }
+  }
+
+  movers.sort((a,b) => b.score - a.score);
+  const top = movers.slice(0, 25);
+
+  liveSignalsCount = top.length;
+  document.getElementById('m-signals').textContent = top.length;
+
+  renderScanner(top);
+
+  // ALERT WINDOW: 15s before candle close
+  if (isAlertWindow && top.length > 0) {
+    for (const m of top) {
+      const alertKey = `${m.symbol}_${Math.floor(Date.now() / 60000)}`;
+      if (sentAlerts.has(alertKey)) continue;
+      sentAlerts.add(alertKey);
+
+      const sig = buildSig(m);
+      filteredSignals.unshift(sig);
+      saveFiltered();
+      renderFiltered();
+      updateBadges();
+
+      const tgMsg = buildTgMsg(sig);
+      sendTg(tgMsg);
+    }
+  }
+
+  updateBadges();
+}
+
+function buildSig(m) {
+  return {
+    pair: m.symbol,
+    direction: m.direction,
+    isLong: m.isLong,
+    pct: (m.pctMove > 0 ? '+' : '') + fmt(m.pctMove) + '%',
+    volMult: fmt(m.volMultiplier, 1),
+    delta: fmtM(m.delta),
+    vol24h: fmtM(m.vol24h),
+    price: fmtPrice(m.price),
+    score: m.score,
+    time: getTimeStr(),
+    dayKey: getDayKey(),
+    alertKey: `${m.symbol}_${Math.floor(Date.now() / 60000)}`
+  };
+}
+
+function setStatusError() {
+  document.getElementById('status-pill').textContent = 'ERROR API';
+  document.getElementById('status-pill').className = 'pill waiting';
+}
+
+// ─── RENDER SCANNER ───────────────────────────────────────────
+function renderScanner(movers) {
+  const container = document.getElementById('scanner-rows');
+  const badge = document.getElementById('badge-live');
+
+  if (!movers.length) {
+    badge.textContent = '0';
+    badge.className = 'tab-badge empty';
+    container.innerHTML = `<div class="empty-state">
+      <span class="empty-icon">◉</span>
+      Sin señales en este ciclo — esperando movimiento<br>
+      <span style="font-size:10px;color:var(--text-dim)">Filtros activos: vol>${document.getElementById('cfg-minvol').value}, mov>${document.getElementById('cfg-minpct').value}%, spike>${document.getElementById('cfg-volmult').value}x</span>
+    </div>`;
+    return;
+  }
+
+  badge.textContent = movers.length;
+  badge.className = 'tab-badge';
+
+  const secs = secsToClose();
+  const alerting = secs <= 16 && secs > 10;
+
+  container.innerHTML = movers.map((m, i) => {
+    const pctStr = (m.pctMove > 0 ? '+' : '') + fmt(m.pctMove) + '%';
+    const barW = Math.min(100, (m.absPct / 4) * 100).toFixed(0);
+    const isHot = m.absPct > 2 || m.volMultiplier > 5;
+    const delta = fmtM(m.delta);
+    let sigChip;
+    if (alerting) sigChip = `<span class="sig-chip sig-send">📡 ENVIANDO</span>`;
+    else if (isHot) sigChip = `<span class="sig-chip sig-hot">🔥 FUERTE</span>`;
+    else sigChip = `<span class="sig-chip sig-ok">✓ VÁLIDA</span>`;
+
+    return `<div class="scanner-row ${alerting && i < 3 ? 'flash' : ''}">
+      <div class="pair-cell">
+        <span class="pair-name">${m.symbol.replace('USDT','')}<span style="font-size:9px;opacity:0.5">/USDT</span></span>
+        <span class="pair-tag">PERP · #${i+1}</span>
+      </div>
+      <span class="${m.isLong ? 'pct-up' : 'pct-dn'}">${pctStr}</span>
+      <span class="vol-x">${fmt(m.volMultiplier,1)}×</span>
+      <div class="delta-cell">
+        <span class="delta-val ${m.isLong ? 'delta-up' : 'delta-dn'}">$${delta}</span>
+      </div>
+      <div class="vol-cell">
+        <div class="vol-bar"><div class="vol-bar-fill ${m.isLong ? 'vol-up' : 'vol-dn'}" style="width:${barW}%"></div></div>
+        <span class="vol-num">$${fmtM(m.vol24h)}</span>
+      </div>
+      <span class="price-cell">${fmtPrice(m.price)}</span>
+      <span class="dir-badge ${m.isLong ? 'dir-long' : 'dir-short'}">${m.direction}</span>
+      <div class="signal-cell">${sigChip}</div>
+    </div>`;
+  }).join('');
+}
+
+// ─── RENDER FILTRADAS ─────────────────────────────────────────
+function renderFiltered() {
+  const container = document.getElementById('filtered-list');
+  document.getElementById('m-filtered').textContent = filteredSignals.length;
+
+  if (!filteredSignals.length) {
+    container.innerHTML = `<div class="empty-state" style="grid-column:1/-1;padding:50px 0">
+      <span class="empty-icon">✦</span>Sin señales filtradas aún
+    </div>`;
+    return;
+  }
+
+  container.innerHTML = filteredSignals.map((sig, idx) => {
+    return `<div class="fcard ${sig.isLong ? 'long' : 'short'}">
+      <div class="fcard-top">
+        <div>
+          <div class="fcard-pair-name ${sig.isLong ? 'up' : 'dn'}">${sig.pair.replace('USDT','')} <span style="font-size:11px;opacity:0.6;font-weight:600">USDT</span></div>
+          <div class="fcard-dir"><span class="dir-badge ${sig.isLong ? 'dir-long' : 'dir-short'}" style="font-size:8px;padding:2px 8px">${sig.direction}</span></div>
+        </div>
+        <div class="fcard-time-wrap">
+          <div class="fcard-time">${sig.time}</div>
+          <div class="fcard-date">VEN UTC-4</div>
+        </div>
+      </div>
+
+      <div class="fcard-stats">
+        <div class="fstat">
+          <span class="fstat-label">% MOV</span>
+          <span class="fstat-val ${sig.isLong ? 'pct-up' : 'pct-dn'}">${sig.pct}</span>
+        </div>
+        <div class="fstat">
+          <span class="fstat-label">VOL ×</span>
+          <span class="fstat-val vol-x">${sig.volMult}×</span>
+        </div>
+        <div class="fstat">
+          <span class="fstat-label">DELTA</span>
+          <span class="fstat-val ${sig.isLong ? 'delta-up' : 'delta-dn'}">$${sig.delta}</span>
+        </div>
+        <div class="fstat">
+          <span class="fstat-label">VOL 24H</span>
+          <span class="fstat-val" style="color:var(--text-mid)">$${sig.vol24h}</span>
+        </div>
+      </div>
+
+      <div class="fcard-tg">
+        <span class="fcard-note">Señal persistida · se borra 00:00 VEN</span>
+        <button class="resend-btn" onclick="resendTg(${idx})">↗ Re-enviar TG</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function resendTg(idx) {
+  const sig = filteredSignals[idx];
+  if (!sig) return;
+  sendTg(buildTgMsg(sig));
+}
+
+function clearFiltered() {
+  if (!confirm('¿Limpiar todas las señales filtradas de hoy?')) return;
+  filteredSignals = [];
+  saveFiltered();
+  renderFiltered();
+  updateBadges();
+}
+
+// ─── BADGES & UI HELPERS ──────────────────────────────────────
+function updateBadges() {
+  const fb = document.getElementById('badge-filtered');
+  fb.textContent = filteredSignals.length;
+  fb.className = filteredSignals.length ? 'tab-badge amber' : 'tab-badge empty';
+  document.getElementById('m-filtered').textContent = filteredSignals.length;
+}
+
+function updateFilterChips() {
+  const vol = parseFloat(document.getElementById('cfg-minvol').value || 30000000);
+  document.getElementById('fc-vol').textContent = fmtM(vol);
+  document.getElementById('fc-pct').textContent = (document.getElementById('cfg-minpct').value || '0.90');
+  document.getElementById('fc-mult').textContent = (document.getElementById('cfg-volmult').value || '2.0');
+}
+
+function switchTab(name, el) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  el.classList.add('active');
+  document.getElementById(`panel-${name}`).classList.add('active');
+}
+
+// ─── SCAN CONTROL ─────────────────────────────────────────────
+function toggleScan() {
+  if (scanning) {
+    scanning = false;
+    clearInterval(scanTimer);
+    scanTimer = null;
+    document.getElementById('start-btn').className = 'start-btn';
+    document.getElementById('btn-icon').textContent = '▶';
+    document.getElementById('btn-text').textContent = 'INICIAR SCAN';
+    document.getElementById('status-pill').textContent = 'STANDBY';
+    document.getElementById('status-pill').className = 'pill standby';
+    document.getElementById('scan-dot').style.background = 'var(--text-dim)';
+  } else {
+    scanning = true;
+    document.getElementById('start-btn').className = 'start-btn stop';
+    document.getElementById('btn-icon').innerHTML = '<div class="spinner"></div>';
+    document.getElementById('btn-text').textContent = 'DETENER';
+    document.getElementById('scan-dot').style.background = 'var(--green)';
+    runScan();
+    const interval = parseInt(document.getElementById('cfg-interval').value || 15) * 1000;
+    scanTimer = setInterval(runScan, interval);
+  }
+}
+</script>
+</body>
+</html>
